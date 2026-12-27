@@ -968,17 +968,8 @@
     }
   }
 
-  /* ---------- content pages: blog posts, FAQ, page
-     header photos, map embed. All rendered into #centerContent by
-     renderContent() -- see STUBS in the script. ---------- */
-  .page-header-photo {
-    display: block;
-    width: 100%;
-    height: auto;
-    border: 1px solid var(--rule);
-    margin-bottom: 12px;
-  }
-
+  /* ---------- content pages: blog posts and the rest. All rendered into
+     #centerContent by renderContent() -- see STUBS in the script. ---------- */
   .posts { display: flex; flex-direction: column; gap: 12px; }
   .post {
     border: 1px solid var(--rule);
@@ -992,16 +983,7 @@
   }
   .post-name { color: var(--glow); font-size: 13px; font-weight: 700; }
   .post-time { color: var(--dim); font-size: 11px; }
-  .post-msg { margin: 0; font-size: 14px; white-space: pre-wrap; }
-
-  .map-embed {
-    display: block;
-    width: 100%;
-    aspect-ratio: 16 / 10;
-    border: 1px solid var(--rule);
-    margin-top: 12px;
-    background: var(--panel);
-  }
+  .post-msg { margin: 0; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
   .faq-list dt {
     color: var(--glow);
@@ -1065,7 +1047,6 @@
           <div class="side-menu" id="menu-empower" hidden>
             <div class="side-menu-header">Empower</div>
             <ul class="list">
-              <li><a href="#" data-content="lora">LoRa Room Node</a></li>
               <li><a href="#" data-content="rayhunter">Rayhunter Alert</a></li>
             </ul>
           </div>
@@ -1332,19 +1313,6 @@
     apps: { title: `Apps`, body: `<p>Recommended apps for mesh comms, local services, and privacy. Content coming soon.</p>` },
     downloads: { title: `Downloads`, body: `<p>Firmware, configs, and installers. Content coming soon.</p>` },
     lessons: { title: `Lessons`, body: `<p>Guides and writeups from getting this stuff working. Content coming soon.</p>` },
-    lora: { title: `LoRa Room Node`, body: `
-      <img class="page-header-photo" src="${MAST_PHOTO}" alt="Pride flag flying at half-mast against a big Kremmling evening sky, storm clouds breaking up over the ridgeline">
-      <p>This node is live and repeating. It tests clean between mobile MeshCore nodes carried around town and the neighboring repeater at nc1t, west of Kremmling -- multi-hop traffic actually gets there and back, not just a hopeful diagram of it.</p>
-      <p>Details for anyone who wants to use it:</p>
-      <ul>
-        <li><strong>Protocol:</strong> MeshCore</li>
-        <li><strong>Role:</strong> Room Server</li>
-        <li><strong>Coverage:</strong> in-town Kremmling, with a confirmed link west toward nc1t</li>
-      </ul>
-      <p>This is a MeshCore node, full stop -- if you're carrying MeshCore hardware, you're already in range here in Kremmling. The live map below shows where this node and nc1t actually sit relative to each other and to town.</p>
-      <p><a href="https://analyzer.meshcore.coloradomesh.org/#/map" target="_blank" rel="noopener">Open the live MeshCore map &#8599;</a></p>
-      <iframe class="map-embed" src="https://analyzer.meshcore.coloradomesh.org/#/map" loading="lazy" title="Colorado MeshCore network map" referrerpolicy="no-referrer-when-downgrade"></iframe>
-    ` },
     localwifi: { title: `Local WiFi`, body: `
       <p>No antenna up yet -- this one's still a plan, not a network. But the idea's simple: raise a mast, open up <strong>kNET_7400</strong> to the whole town, and let anyone in range share files, chat, and local services without touching an ISP or a cell tower.</p>
       <p>Here's the part that might surprise you: this isn't some wild idea nobody's tried. Whole neighborhoods and cities already run community WiFi mesh networks right now -- no monthly bill, no landlord, built by people who got tired of paying for a signal that's already floating through the air around them. Kremmling's just a little late to a party that's already loud somewhere else.</p>
@@ -1401,6 +1369,8 @@
       msg: "it's actually middle Park *fair and rodeo" },
     { name: "kNET#^÷80459🏔️coloradomesh.org", ts: 1785268740162,
       msg: "Welcome to Kremmling, folks. Here for the rodeo? Tune in your MeshCore companions, and don't miss Middle Park Meat Co just down the hill. \n\nAnybody interested in a github forum at mtd.2203.fyi?" },
+    { name: "LoRa Room Node", ts: "2026-07-26",
+      msg: "This node is live and repeating. It tests clean between mobile MeshCore nodes carried around town and the neighboring repeater at nc1t, west of Kremmling -- multi-hop traffic actually gets there and back, not just a hopeful diagram of it.\n\nDetails for anyone who wants to use it:\n- Protocol: MeshCore\n- Role: Room Server\n- Coverage: in-town Kremmling, with a confirmed link west toward nc1t\n\nThis is a MeshCore node, full stop -- if you're carrying MeshCore hardware, you're already in range here in Kremmling. The live map below shows where this node and nc1t actually sit relative to each other and to town.\n\nhttps://analyzer.meshcore.coloradomesh.org/#/map" },
     { name: "Mesh core repeater check, ahead of the fair", ts: "2026-07-26",
       msg: "I had better make sure this mesh core repeater is in order for our out-of-town guests in time for Middle Park Fair and Rodeo. Traffic through Kremmling is about to pick up, and I'd rather find a weak link now than have someone counting on a node that isn't actually there." },
     { name: "Fair week is coming", ts: "2026-07-24",
