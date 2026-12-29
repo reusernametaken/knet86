@@ -1,0 +1,18 @@
+name: Setup check
+on:
+  push:
+    branches: [battery-check]
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          date -u > result.txt
+          curl -s -m 20 -o /dev/null -w 'weather %{http_code}\n' 'https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?station=20V&data=tmpf&year1=2026&month1=12&day1=28&year2=2026&month2=12&day2=29&tz=America%2FDenver&format=onlycomma&latlon=no&missing=empty&report_type=3' >> result.txt || true
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add result.txt && git commit -m 'Setup check result [skip ci]' && git push
