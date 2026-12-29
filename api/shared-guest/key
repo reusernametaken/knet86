@@ -1,0 +1,5 @@
+{
+ "note": "Public on purpose. A radio beside kNET uses this guest key to ask for battery and temperature. It gives no other access.",
+ "public_key": "62e014fcf343e5b933a341c77b5efc32b2c4399dca28adb38e57ebd292616617",
+ "private_key": "cd9ed02cd3e54c91f0ee35b4c44aec588c500dfef96160893456f6bf1428e985"
+}

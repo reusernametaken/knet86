@@ -1018,6 +1018,10 @@
   .battery-tiles { display: flex; flex-wrap: wrap; gap: 10px 30px; margin-bottom: 16px; }
   .battery-tiles b { display: block; font-size: 26px; line-height: 1.25; color: var(--white); }
   .battery-tiles span { display: block; font-size: 12px; color: #9aa5b8; }
+  .battery-views { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .battery-views button { font: inherit; color: #c3cad6; background: none; border: 1px solid #3a4350; padding: 9px 11px; cursor: pointer; }
+  .battery-views button[aria-pressed="true"] { color: var(--white); border-color: var(--glow); }
+  .battery-views button:focus-visible { outline: 2px solid var(--glow); outline-offset: 2px; }
   .battery-plot { position: relative; }
   .battery-plot svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
   .battery-plot svg:focus-visible { outline: 2px solid var(--glow); outline-offset: 3px; }
@@ -1025,8 +1029,9 @@
   .battery-tip b { display: block; font-size: 15px; color: var(--white); }
   .battery details { margin-top: 12px; }
   .battery summary { cursor: pointer; color: var(--glow); }
-  .battery table { border-collapse: collapse; margin: 8px 0; font-variant-numeric: tabular-nums; }
-  .battery th, .battery td { text-align: left; padding: 4px 18px 4px 0; border-bottom: 1px solid var(--rule); }
+  .battery details a { display: inline-block; margin-right: 18px; }
+  .battery table { border-collapse: collapse; margin: 8px 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .battery th, .battery td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--rule); }
   .battery th { color: #9aa5b8; font-weight: 400; }
 </style>
 </head>
@@ -1341,6 +1346,8 @@
       <div id="battery" class="battery"></div>
       <p><strong>What to look for:</strong> full is about 4.2 volts. A pack this size should barely drop overnight, so a slide from one day to the next means the sun isn&rsquo;t keeping up.</p>
       <br>
+      <p><strong>Why temperature is here:</strong> sun on the panel while it&rsquo;s under 32&deg;F means the cells are charging colder than they&rsquo;re rated for. &ldquo;Board&rdquo; is the radio&rsquo;s own thermometer, inside the case with the cells. &ldquo;Outside&rdquo; is the weather station at Kremmling&rsquo;s airport, at about the same elevation.</p>
+      <br>
       <p><strong>What this can&rsquo;t show:</strong> wear. Tired cells can still read a healthy voltage. The real answer comes when they&rsquo;re pulled and tested for how much charge they still hold, against the 3,350 mAh each was rated for new.</p>
       <br>
       <p><strong>So far:</strong> k-NET relayed traffic in every hour the network&rsquo;s public log covers from December 17 through 28, 2026.</p>
@@ -1432,23 +1439,27 @@
     }).join('');
   }
 
-  // ---- battery log: one reading per line in battery.csv, beside this
-  // file. Columns are time,volts,board_f -- for example
-  //   2026-12-30 07:10,4.02,11
-  // Times are Kremmling time. board_f (the radio's own temperature) can
-  // be left off. Lines starting with # are ignored. Add a line and the
-  // chart redraws itself; nothing in here needs to change.
-  var BATTERY_FILE = 'battery.csv';
+  // ---- battery log. Two files, one reading per line in each:
+  //   battery.csv, beside this file, for readings added by hand
+  //   readings.csv, on the battery-log branch, filled in once an hour by
+  //   .github/workflows/battery-log.yml
+  // Columns are time,volts,board_f,outside_f -- for example
+  //   2026-12-30 07:10,4.02,11,-2
+  // Times are Kremmling time. board_f is the radio's own temperature,
+  // outside_f the air at Kremmling's airport (weather station 20V). Leave
+  // either one blank if it isn't known. Lines starting with # are ignored.
+  // Add a line and the chart redraws itself; nothing here needs to change.
+  var BATTERY_FILES = ['battery.csv', 'https://raw.githubusercontent.com/reusernametaken/knet86/battery-log/readings.csv'];
   var HOUR = 3600000, DAY = 24 * HOUR;
-  var batteryRows = null, batteryWidth = 0;
+  var batteryRows = null, batteryWidth = 0, batteryView = 'recent';
 
   function parseBattery(text) {
     return String(text).split(/\r?\n/).map(function (line) {
       var c = line.split(',');
       var m = /^\s*(\d{4})-(\d\d)-(\d\d)[ T](\d\d?):(\d\d)/.exec(c[0] || '');
-      var v = parseFloat(c[1]), f = parseFloat(c[2]);
+      var v = parseFloat(c[1]), f = parseFloat(c[2]), o = parseFloat(c[3]);
       if (!m || !(v > 2 && v < 5)) return null;
-      return { t: Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]), v: v, f: isFinite(f) ? f : null };
+      return { t: Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]), v: v, f: isFinite(f) ? f : null, o: isFinite(o) ? o : null };
     }).filter(Boolean).sort(function (a, b) { return a.t - b.t; });
   }
 
@@ -1458,6 +1469,7 @@
     opts.timeZone = 'UTC';
     return new Date(t).toLocaleString('en-US', opts);
   }
+  function degrees(n) { return String(Math.round(n)).replace('-', '\u2212') + '\u00B0F'; }
   function whenText(t) { return clock(t, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }); }
 
   function make(tag, text, cls) {
@@ -1476,16 +1488,38 @@
 
   function renderBattery() {
     var el = document.getElementById('battery');
-    fetch(BATTERY_FILE, { cache: 'no-cache' }).then(function (r) {
-      if (!r.ok) throw new Error(r.status);
-      return r.text();
-    }).then(function (text) {
-      batteryRows = parseBattery(text);
-      drawBattery(el, batteryRows);
-    }).catch(function () {
-      el.textContent = '';
-      el.appendChild(make('div', 'The readings didn\u2019t load. Try again in a minute.', 'battery-empty'));
+    Promise.all(BATTERY_FILES.map(function (url) {
+      return fetch(url, { cache: 'no-cache' }).then(function (r) {
+        return r.ok ? r.text() : null;
+      }).catch(function () { return null; });
+    })).then(function (files) {
+      var loaded = files.filter(function (text) { return text !== null; });
+      batteryRows = parseBattery(loaded.join('\n'));
+      if (loaded.length) drawBattery(el, batteryRows);
+      else el.textContent = '';
+      if (loaded.length === files.length) return;
+      el.insertBefore(make('div', (batteryRows.length ? 'Some' : 'The') +
+        ' readings didn\u2019t load. Try again in a minute.', 'battery-empty'), el.firstChild);
     });
+  }
+
+  // One entry a day for the long view: a day with more than four readings is
+  // cut down to its lowest voltage and coldest temperatures.
+  function dailyLows(rows) {
+    var out = [], day = [];
+    function least(key) {
+      var known = day.filter(function (r) { return r[key] !== null; }).map(function (r) { return r[key]; });
+      return known.length ? Math.min.apply(null, known) : null;
+    }
+    rows.forEach(function (r, i) {
+      var date = Math.floor(r.t / DAY), next = rows[i + 1];
+      day.push(r);
+      if (next && Math.floor(next.t / DAY) === date) return;
+      if (day.length > 4) out.push({ t: date * DAY + 12 * HOUR, v: least('v'), f: least('f'), o: least('o'), lows: true });
+      else out = out.concat(day);
+      day = [];
+    });
+    return out;
   }
 
   function drawBattery(el, rows) {
@@ -1511,10 +1545,37 @@
     });
     el.appendChild(tiles);
 
+    // Hourly readings pile up fast. Once they go back more than two weeks,
+    // the chart offers the last two weeks as taken, or everything by the day.
+    var every = rows, byDay = dailyLows(rows);
+    var recent = rows.filter(function (r) { return last.t - r.t < 14 * DAY; });
+    if (byDay.length < rows.length && recent.length < rows.length) {
+      var views = make('div', null, 'battery-views');
+      [['recent', 'Past 2 weeks'], ['all', 'All, daily lows']].forEach(function (x) {
+        var b = make('button', x[1]);
+        b.type = 'button';
+        b.setAttribute('aria-pressed', String(batteryView === x[0]));
+        b.addEventListener('click', function () {
+          batteryView = x[0];
+          drawBattery(el, every);
+          el.querySelector('.battery-views [aria-pressed="true"]').focus();
+        });
+        views.appendChild(b);
+      });
+      el.appendChild(views);
+      rows = batteryView === 'all' ? byDay : recent;
+    }
+
     // geometry: drawn at the size it's shown, so text stays readable on a phone
-    var temps = rows.filter(function (r) { return r.f !== null; });
+    var temps = [
+      { key: 'f', name: 'Board', full: 'Radio board', color: '#d0702a' },
+      { key: 'o', name: 'Outside', full: 'Outside air', color: '#8b7fd6' }
+    ].filter(function (s) {
+      s.rows = rows.filter(function (r) { return r[s.key] !== null; });
+      return s.rows.length;
+    });
     var W = Math.max(270, Math.round(el.clientWidth)), L = 38, R = 10;
-    var top = 24, H = 170, gap = 52, H2 = temps.length ? 84 : 0;
+    var top = 24, H = 170, gap = 52, H2 = temps.length ? 100 : 0;
     var bottom = top + H + (H2 ? gap + H2 : 0), total = bottom + 24;
     var x0 = rows[0].t, x1 = last.t;
     if (x1 - x0 < 3 * DAY) { var pad = (3 * DAY - (x1 - x0)) / 2; x0 -= pad; x1 += pad; }
@@ -1527,9 +1588,12 @@
     var plot = make('div', null, 'battery-plot');
     var svg = mark(plot, 'svg', {
       viewBox: '0 0 ' + W + ' ' + total, role: 'img', tabindex: '0', 'font-size': 12, fill: '#9aa5b8',
-      'aria-label': 'Battery voltage over time. ' + rows.length + ' readings. Latest ' + last.v.toFixed(2) +
+      'aria-label': 'Battery voltage over time. ' + every.length + ' readings. Latest ' + last.v.toFixed(2) +
         ' volts, ' + whenText(last.t) + '. Lowest ' + low.v.toFixed(2) + ' volts, ' + whenText(low.t) +
-        '. Use the left and right arrow keys to step through them.'
+        temps.map(function (s) {
+          var c = s.rows.reduce(function (a, b) { return b[s.key] < a[s.key] ? b : a; });
+          return '. Coldest ' + s.full.toLowerCase() + ' ' + degrees(c[s.key]) + ', ' + whenText(c.t);
+        }).join('') + '. Use the left and right arrow keys to step through them.'
     });
     svg.style.fontFamily = 'inherit';
     mark(svg, 'text', { x: 0, y: 12, fill: '#e8e8e8' }, 'Battery, volts');
@@ -1553,21 +1617,30 @@
     mark(svg, 'text', { x: W - R, y: Y(4.2) - 6, 'text-anchor': 'end' }, 'Full, 4.2 V');
     series(rows, function (r) { return Y(r.v); }, '#1f9fd1');
 
-    // board temperature, only once there's some
-    var T = null;
+    // temperature, only once there's some: the radio's own, the air outside, or both
     if (temps.length) {
-      var t2 = top + H + gap, fs = temps.map(function (r) { return r.f; });
-      var fLo = Math.min(10, Math.floor(Math.min.apply(null, fs) / 10) * 10);
-      var fHi = Math.max(50, Math.ceil(Math.max.apply(null, fs) / 10) * 10);
-      T = function (f) { return t2 + (fHi - f) / (fHi - fLo) * H2; };
-      mark(svg, 'text', { x: 0, y: t2 - 12, fill: '#e8e8e8' }, 'Radio board, \u00B0F');
+      var t2 = top + H + gap, all = [];
+      temps.forEach(function (s) { s.rows.forEach(function (r) { all.push(r[s.key]); }); });
+      var fLo = Math.min(10, Math.floor(Math.min.apply(null, all) / 10) * 10);
+      var fHi = Math.max(50, Math.ceil(Math.max.apply(null, all) / 10) * 10);
+      var T = function (f) { return t2 + (fHi - f) / (fHi - fLo) * H2; };
+      mark(svg, 'text', { x: 0, y: t2 - 14, fill: '#e8e8e8' }, (temps.length > 1 ? 'Temperature' : temps[0].full) + ', \u00B0F');
+      if (temps.length > 1) {
+        var kx = W - R;
+        temps.slice().reverse().forEach(function (s) {
+          mark(svg, 'text', { x: kx, y: t2 - 14, 'text-anchor': 'end', fill: '#c3cad6' }, s.name);
+          kx -= Math.ceil(s.name.length * 7.3) + 6; // fixed-width font, 7.2px a letter
+          mark(svg, 'line', { x1: kx - 14, x2: kx, y1: t2 - 18, y2: t2 - 18, stroke: s.color, 'stroke-width': 3 });
+          kx -= 28;
+        });
+      }
       [fLo, fHi].forEach(function (f) {
         mark(svg, 'line', { x1: L, x2: W - R, y1: T(f), y2: T(f), stroke: '#22262c' });
         mark(svg, 'text', { x: L - 7, y: T(f) + 4, 'text-anchor': 'end' }, String(f).replace('-', '\u2212'));
       });
       mark(svg, 'line', { x1: L, x2: W - R, y1: T(32), y2: T(32), stroke: '#9aa5b8', 'stroke-width': 1.5, 'stroke-dasharray': '6 4' });
       mark(svg, 'text', { x: W - R, y: T(32) - 6, 'text-anchor': 'end' }, 'Freezing, 32\u00B0F');
-      series(temps, function (r) { return T(r.f); }, '#d0702a');
+      temps.slice().reverse().forEach(function (s) { series(s.rows, function (r) { return T(r[s.key]); }, s.color); });
     }
 
     // A line only joins readings taken within a day and a half of each
@@ -1600,8 +1673,8 @@
       spot.setAttribute('cx', X(r.t)); spot.setAttribute('cy', Y(r.v)); spot.setAttribute('visibility', 'visible');
       tip.textContent = '';
       tip.appendChild(make('b', r.v.toFixed(2) + ' V'));
-      if (r.f !== null) tip.appendChild(make('div', 'Board ' + String(Math.round(r.f)).replace('-', '\u2212') + '\u00B0F'));
-      tip.appendChild(make('div', whenText(r.t)));
+      temps.forEach(function (s) { if (r[s.key] !== null) tip.appendChild(make('div', s.name + ' ' + degrees(r[s.key]))); });
+      tip.appendChild(make('div', r.lows ? 'Lows for ' + clock(r.t, { month: 'short', day: 'numeric', year: 'numeric' }) : whenText(r.t)));
       tip.hidden = false;
       var left = X(r.t) * k + 12;
       if (left + tip.offsetWidth > plot.clientWidth) left = X(r.t) * k - 12 - tip.offsetWidth;
@@ -1631,21 +1704,23 @@
     el.appendChild(plot);
 
     // the same numbers as a table, newest first
-    var det = make('details'), many = rows.length > 100;
+    var det = make('details'), many = every.length > 100;
     det.appendChild(make('summary', many ? 'Latest 100 readings' : 'Every reading'));
     var table = make('table'), head = make('tr');
-    ['When', 'Volts'].concat(temps.length ? ['Board \u00B0F'] : []).forEach(function (h) { head.appendChild(make('th', h)); });
+    ['When', 'Volts'].concat(temps.map(function (s) { return s.name; })).forEach(function (h) { head.appendChild(make('th', h)); });
     table.appendChild(head);
-    rows.slice(-100).reverse().forEach(function (r) {
+    every.slice(-100).reverse().forEach(function (r) {
       var tr = make('tr');
-      tr.appendChild(make('td', whenText(r.t)));
+      tr.appendChild(make('td', clock(r.t, { month: 'numeric', day: 'numeric', year: '2-digit', hour: 'numeric', minute: '2-digit' }).replace(', ', ' ')));
       tr.appendChild(make('td', r.v.toFixed(2)));
-      if (temps.length) tr.appendChild(make('td', r.f === null ? '\u2013' : String(Math.round(r.f)).replace('-', '\u2212')));
+      temps.forEach(function (s) { tr.appendChild(make('td', r[s.key] === null ? '\u2013' : degrees(r[s.key]))); });
       table.appendChild(tr);
     });
     det.appendChild(table);
-    var raw = make('a', 'Raw log (CSV)'); raw.href = BATTERY_FILE;
-    det.appendChild(raw);
+    BATTERY_FILES.forEach(function (url, i) {
+      var raw = make('a', i ? 'Hourly log (CSV)' : 'Log kept by hand (CSV)'); raw.href = url;
+      det.appendChild(raw);
+    });
     el.appendChild(det);
   }
 
@@ -1670,6 +1745,10 @@
   // knet.2203.fyi/#battery (or any other STUBS key) opens that page directly.
   var startKey = location.hash.slice(1);
   renderContent(Object.prototype.hasOwnProperty.call(STUBS, startKey) ? startKey : DEFAULT_CONTENT);
+  window.addEventListener('hashchange', function () {
+    var key = location.hash.slice(1);
+    if (Object.prototype.hasOwnProperty.call(STUBS, key)) renderContent(key);
+  });
 })();
 </script>
 </body>

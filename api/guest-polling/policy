@@ -1,0 +1,10 @@
+{
+ "note": "Settings for the radio that reads kNET's battery for knet.2203.fyi/#battery.",
+ "version": "1",
+ "reading_format": "encrypted",
+ "direct_s": 3600,
+ "max_requests": 2,
+ "mqtt_hosts": [
+  "mqtt.meshcore.coloradomesh.org"
+ ]
+}

@@ -1,0 +1,42 @@
+# Once an hour, adds kNET's newest battery readings to readings.csv on the
+# battery-log branch. knet.2203.fyi/#battery draws from that file. The branch
+# keeps the hourly saves out of the site's own history.
+name: Battery log
+on:
+  schedule:
+    - cron: '23 * * * *'
+  push:
+    branches: [main]
+    paths: ['.github/battery-log/**', '.github/workflows/battery-log.yml']
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: How many hours to look back
+        default: '6'
+permissions:
+  contents: write
+concurrency: battery-log
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: battery-log
+          path: log
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Collect
+        run: |
+          pip install --quiet cryptography
+          python .github/battery-log/collect.py log/readings.csv "${{ inputs.hours || '6' }}"
+      - name: Save
+        run: |
+          cd log
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add readings.csv
+          git diff --cached --quiet || { git commit --quiet -m "Battery readings $(date -u +'%Y-%m-%d %H:%M') UTC" && git push --quiet; }
