@@ -1009,6 +1009,25 @@
     .page-band-photo { object-position: 0 97%; }
     .page-title { font-size: 24px; line-height: 26px; padding: 24px 24px 20px; }
   }
+
+  /* ---------- battery log: drawn from battery.csv (see renderBattery) ---------- */
+  .battery-page a { color: var(--glow); }
+  .battery { margin: 20px 0; font-size: 13px; }
+  .battery-soft { color: #9aa5b8; }
+  .battery-empty { border: 1px dashed #3a4350; padding: 30px 16px; text-align: center; color: #c3cad6; }
+  .battery-tiles { display: flex; flex-wrap: wrap; gap: 10px 30px; margin-bottom: 16px; }
+  .battery-tiles b { display: block; font-size: 26px; line-height: 1.25; color: var(--white); }
+  .battery-tiles span { display: block; font-size: 12px; color: #9aa5b8; }
+  .battery-plot { position: relative; }
+  .battery-plot svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+  .battery-plot svg:focus-visible { outline: 2px solid var(--glow); outline-offset: 3px; }
+  .battery-tip { position: absolute; top: 0; left: 0; pointer-events: none; background: #000; border: 1px solid #3a4350; padding: 6px 9px; font-size: 12px; line-height: 1.45; white-space: nowrap; color: #c3cad6; }
+  .battery-tip b { display: block; font-size: 15px; color: var(--white); }
+  .battery details { margin-top: 12px; }
+  .battery summary { cursor: pointer; color: var(--glow); }
+  .battery table { border-collapse: collapse; margin: 8px 0; font-variant-numeric: tabular-nums; }
+  .battery th, .battery td { text-align: left; padding: 4px 18px 4px 0; border-bottom: 1px solid var(--rule); }
+  .battery th { color: #9aa5b8; font-weight: 400; }
 </style>
 </head>
 
@@ -1037,6 +1056,7 @@
           <div class="side-menu" id="menu-equip" hidden>
             <div class="side-menu-header">Equip <span class="is-muted">(On the Way)</span></div>
             <ul class="list">
+              <li><a href="#battery" data-content="battery">Battery log</a></li>
               <li class="is-muted">Tools</li>
               <li class="is-muted">Apps</li>
               <li class="is-muted">Downloads</li>
@@ -1313,6 +1333,19 @@
     apps: { title: `Apps`, body: `<p>Recommended apps for mesh comms, local services, and privacy. Content coming soon.</p>` },
     downloads: { title: `Downloads`, body: `<p>Firmware, configs, and installers. Content coming soon.</p>` },
     lessons: { title: `Lessons`, body: `<p>Guides and writeups from getting this stuff working. Content coming soon.</p>` },
+    battery: { title: `Battery log`, body: `
+      <div class="battery-page">
+      <p>k-NET still runs on the batteries it shipped with: four 18650 cells inside a SenseCAP Solar Node P1-Pro. <a href="https://wiki.seeedstudio.com/meshtastic_solar_node/" target="_blank" rel="noopener">The maker</a> rates them to charge only above freezing, and a Kremmling winter spends a lot of time below that.</p>
+      <br>
+      <p>So this is an open experiment. The factory cells stay in, their readings go up here, and once it&rsquo;s clear how they handle this place, something better goes in.</p>
+      <div id="battery" class="battery"></div>
+      <p><strong>What to look for:</strong> full is about 4.2 volts. A pack this size should barely drop overnight, so a slide from one day to the next means the sun isn&rsquo;t keeping up.</p>
+      <br>
+      <p><strong>What this can&rsquo;t show:</strong> wear. Tired cells can still read a healthy voltage. The real answer comes when they&rsquo;re pulled and tested for how much charge they still hold, against the 3,350 mAh each was rated for new.</p>
+      <br>
+      <p><strong>So far:</strong> k-NET relayed traffic in every hour the network&rsquo;s public log covers from December 17 through 28, 2026.</p>
+      </div>
+    ` },
     localwifi: { title: `Local WiFi`, body: `
       <p>No antenna up yet -- this one's still a plan, not a network. But the idea's simple: raise a mast, open up <strong>kNET_7400</strong> to the whole town, and let anyone in range share files, chat, and local services without touching an ISP or a cell tower.</p>
       <p>Here's the part that might surprise you: this isn't some wild idea nobody's tried. Whole neighborhoods and cities already run community WiFi mesh networks right now -- no monthly bill, no landlord, built by people who got tired of paying for a signal that's already floating through the air around them. Kremmling's just a little late to a party that's already loud somewhere else.</p>
@@ -1339,6 +1372,7 @@
     document.getElementById('pageTitle').textContent = data.title;
     el.innerHTML = data.body;
     if (key === 'blog') renderPosts();
+    if (key === 'battery') renderBattery();
   }
 
   // ---- blog: the posts live right here in the page, newest first.
@@ -1398,6 +1432,233 @@
     }).join('');
   }
 
+  // ---- battery log: one reading per line in battery.csv, beside this
+  // file. Columns are time,volts,board_f -- for example
+  //   2026-12-30 07:10,4.02,11
+  // Times are Kremmling time. board_f (the radio's own temperature) can
+  // be left off. Lines starting with # are ignored. Add a line and the
+  // chart redraws itself; nothing in here needs to change.
+  var BATTERY_FILE = 'battery.csv';
+  var HOUR = 3600000, DAY = 24 * HOUR;
+  var batteryRows = null, batteryWidth = 0;
+
+  function parseBattery(text) {
+    return String(text).split(/\r?\n/).map(function (line) {
+      var c = line.split(',');
+      var m = /^\s*(\d{4})-(\d\d)-(\d\d)[ T](\d\d?):(\d\d)/.exec(c[0] || '');
+      var v = parseFloat(c[1]), f = parseFloat(c[2]);
+      if (!m || !(v > 2 && v < 5)) return null;
+      return { t: Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]), v: v, f: isFinite(f) ? f : null };
+    }).filter(Boolean).sort(function (a, b) { return a.t - b.t; });
+  }
+
+  // Times are stored as Kremmling clock time, so they're printed as
+  // written, wherever the reader happens to be.
+  function clock(t, opts) {
+    opts.timeZone = 'UTC';
+    return new Date(t).toLocaleString('en-US', opts);
+  }
+  function whenText(t) { return clock(t, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+
+  function make(tag, text, cls) {
+    var n = document.createElement(tag);
+    if (text != null) n.textContent = text;
+    if (cls) n.className = cls;
+    return n;
+  }
+  function mark(parent, tag, attrs, text) {
+    var n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (var k in attrs) n.setAttribute(k, attrs[k]);
+    if (text != null) n.textContent = text;
+    parent.appendChild(n);
+    return n;
+  }
+
+  function renderBattery() {
+    var el = document.getElementById('battery');
+    fetch(BATTERY_FILE, { cache: 'no-cache' }).then(function (r) {
+      if (!r.ok) throw new Error(r.status);
+      return r.text();
+    }).then(function (text) {
+      batteryRows = parseBattery(text);
+      drawBattery(el, batteryRows);
+    }).catch(function () {
+      el.textContent = '';
+      el.appendChild(make('div', 'The readings didn\u2019t load. Try again in a minute.', 'battery-empty'));
+    });
+  }
+
+  function drawBattery(el, rows) {
+    el.textContent = '';
+    batteryWidth = el.clientWidth;
+    if (!rows.length) {
+      el.appendChild(make('div', 'No readings yet. They\u2019ll show up here as they\u2019re taken.', 'battery-empty'));
+      return;
+    }
+    var last = rows[rows.length - 1];
+    var low = rows.reduce(function (a, b) { return b.v < a.v ? b : a; });
+
+    var tiles = make('div', null, 'battery-tiles');
+    [['Latest', last.v.toFixed(2) + ' V', whenText(last.t)],
+     ['Lowest so far', low.v.toFixed(2) + ' V', whenText(low.t)],
+     ['Readings', String(rows.length), 'since ' + clock(rows[0].t, { month: 'short', day: 'numeric', year: 'numeric' })]
+    ].forEach(function (x) {
+      var tile = make('div');
+      tile.appendChild(make('span', x[0]));
+      tile.appendChild(make('b', x[1]));
+      tile.appendChild(make('span', x[2]));
+      tiles.appendChild(tile);
+    });
+    el.appendChild(tiles);
+
+    // geometry: drawn at the size it's shown, so text stays readable on a phone
+    var temps = rows.filter(function (r) { return r.f !== null; });
+    var W = Math.max(270, Math.round(el.clientWidth)), L = 38, R = 10;
+    var top = 24, H = 170, gap = 52, H2 = temps.length ? 84 : 0;
+    var bottom = top + H + (H2 ? gap + H2 : 0), total = bottom + 24;
+    var x0 = rows[0].t, x1 = last.t;
+    if (x1 - x0 < 3 * DAY) { var pad = (3 * DAY - (x1 - x0)) / 2; x0 -= pad; x1 += pad; }
+    else { x0 -= (x1 - x0) * 0.01; x1 += (x1 - x0) * 0.01; }
+    function X(t) { return L + (t - x0) / (x1 - x0) * (W - L - R); }
+    var vLo = Math.min(3.4, Math.floor(low.v / 0.2) * 0.2), vHi = 4.3;
+    rows.forEach(function (r) { vHi = Math.max(vHi, r.v + 0.05); });
+    function Y(v) { return top + (vHi - v) / (vHi - vLo) * H; }
+
+    var plot = make('div', null, 'battery-plot');
+    var svg = mark(plot, 'svg', {
+      viewBox: '0 0 ' + W + ' ' + total, role: 'img', tabindex: '0', 'font-size': 12, fill: '#9aa5b8',
+      'aria-label': 'Battery voltage over time. ' + rows.length + ' readings. Latest ' + last.v.toFixed(2) +
+        ' volts, ' + whenText(last.t) + '. Lowest ' + low.v.toFixed(2) + ' volts, ' + whenText(low.t) +
+        '. Use the left and right arrow keys to step through them.'
+    });
+    svg.style.fontFamily = 'inherit';
+    mark(svg, 'text', { x: 0, y: 12, fill: '#e8e8e8' }, 'Battery, volts');
+
+    // days along the bottom
+    var steps = [1, 2, 3, 4, 5, 7, 10, 14, 30, 61, 91, 182, 365], room = Math.floor((W - L - R) / 56), step = 365;
+    for (var s = 0; s < steps.length; s++) if ((x1 - x0) / DAY / steps[s] <= room) { step = steps[s]; break; }
+    for (var d = Math.ceil(x0 / DAY) * DAY; d <= x1; d += step * DAY) {
+      if (X(d) < L + 8 || X(d) > W - R - 16) continue;
+      mark(svg, 'line', { x1: X(d), x2: X(d), y1: bottom, y2: bottom + 4, stroke: '#3a4350' });
+      mark(svg, 'text', { x: X(d), y: bottom + 17, 'text-anchor': 'middle' },
+        clock(d, step > 60 ? { month: 'short', year: '2-digit' } : { month: 'short', day: 'numeric' }));
+    }
+
+    // volts
+    for (var g = Math.round(vLo * 10); g <= 40; g += 2) {
+      mark(svg, 'line', { x1: L, x2: W - R, y1: Y(g / 10), y2: Y(g / 10), stroke: '#22262c' });
+      mark(svg, 'text', { x: L - 7, y: Y(g / 10) + 4, 'text-anchor': 'end' }, (g / 10).toFixed(1));
+    }
+    mark(svg, 'line', { x1: L, x2: W - R, y1: Y(4.2), y2: Y(4.2), stroke: '#9aa5b8', 'stroke-width': 1.5, 'stroke-dasharray': '6 4' });
+    mark(svg, 'text', { x: W - R, y: Y(4.2) - 6, 'text-anchor': 'end' }, 'Full, 4.2 V');
+    series(rows, function (r) { return Y(r.v); }, '#1f9fd1');
+
+    // board temperature, only once there's some
+    var T = null;
+    if (temps.length) {
+      var t2 = top + H + gap, fs = temps.map(function (r) { return r.f; });
+      var fLo = Math.min(10, Math.floor(Math.min.apply(null, fs) / 10) * 10);
+      var fHi = Math.max(50, Math.ceil(Math.max.apply(null, fs) / 10) * 10);
+      T = function (f) { return t2 + (fHi - f) / (fHi - fLo) * H2; };
+      mark(svg, 'text', { x: 0, y: t2 - 12, fill: '#e8e8e8' }, 'Radio board, \u00B0F');
+      [fLo, fHi].forEach(function (f) {
+        mark(svg, 'line', { x1: L, x2: W - R, y1: T(f), y2: T(f), stroke: '#22262c' });
+        mark(svg, 'text', { x: L - 7, y: T(f) + 4, 'text-anchor': 'end' }, String(f).replace('-', '\u2212'));
+      });
+      mark(svg, 'line', { x1: L, x2: W - R, y1: T(32), y2: T(32), stroke: '#9aa5b8', 'stroke-width': 1.5, 'stroke-dasharray': '6 4' });
+      mark(svg, 'text', { x: W - R, y: T(32) - 6, 'text-anchor': 'end' }, 'Freezing, 32\u00B0F');
+      series(temps, function (r) { return T(r.f); }, '#d0702a');
+    }
+
+    // A line only joins readings taken within a day and a half of each
+    // other, so a gap in the record looks like a gap.
+    function series(list, y, color) {
+      var path = '', run = 0, dots = list.length <= 45;
+      list.forEach(function (r, i) {
+        var joined = i > 0 && r.t - list[i - 1].t <= 36 * HOUR;
+        path += (joined ? 'L' : 'M') + X(r.t).toFixed(1) + ' ' + y(r).toFixed(1);
+        run = joined ? run + 1 : 0;
+      });
+      mark(svg, 'path', { d: path, fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+      list.forEach(function (r, i) {
+        var alone = (i === 0 || r.t - list[i - 1].t > 36 * HOUR) && (i === list.length - 1 || list[i + 1].t - r.t > 36 * HOUR);
+        if (dots || alone || i === list.length - 1) {
+          mark(svg, 'circle', { cx: X(r.t), cy: y(r), r: 5, fill: color, stroke: '#0b0d10', 'stroke-width': 2 });
+        }
+      });
+    }
+
+    // hover, touch and arrow keys all read out the nearest reading
+    var hair = mark(svg, 'line', { y1: top, y2: bottom, stroke: '#c3cad6', visibility: 'hidden' });
+    var spot = mark(svg, 'circle', { r: 6, fill: '#1f9fd1', stroke: '#fff', 'stroke-width': 2, visibility: 'hidden' });
+    var tip = make('div', null, 'battery-tip'); tip.hidden = true;
+    var at = -1;
+    function show(i) {
+      at = Math.max(0, Math.min(rows.length - 1, i));
+      var r = rows[at], k = plot.clientWidth / W;
+      hair.setAttribute('x1', X(r.t)); hair.setAttribute('x2', X(r.t)); hair.setAttribute('visibility', 'visible');
+      spot.setAttribute('cx', X(r.t)); spot.setAttribute('cy', Y(r.v)); spot.setAttribute('visibility', 'visible');
+      tip.textContent = '';
+      tip.appendChild(make('b', r.v.toFixed(2) + ' V'));
+      if (r.f !== null) tip.appendChild(make('div', 'Board ' + String(Math.round(r.f)).replace('-', '\u2212') + '\u00B0F'));
+      tip.appendChild(make('div', whenText(r.t)));
+      tip.hidden = false;
+      var left = X(r.t) * k + 12;
+      if (left + tip.offsetWidth > plot.clientWidth) left = X(r.t) * k - 12 - tip.offsetWidth;
+      tip.style.left = Math.max(0, left) + 'px';
+      tip.style.top = (Y(r.v) > top + H / 2 ? top : top + H - tip.offsetHeight) * k + 'px';
+    }
+    function hide() {
+      at = -1; tip.hidden = true;
+      hair.setAttribute('visibility', 'hidden'); spot.setAttribute('visibility', 'hidden');
+    }
+    function point(e) {
+      var box = svg.getBoundingClientRect(), px = (e.clientX - box.left) * W / box.width, best = 0;
+      rows.forEach(function (r, i) { if (Math.abs(X(r.t) - px) < Math.abs(X(rows[best].t) - px)) best = i; });
+      show(best);
+    }
+    svg.addEventListener('pointermove', point);
+    svg.addEventListener('pointerdown', point);
+    svg.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') hide(); });
+    svg.addEventListener('blur', hide);
+    svg.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        show(at < 0 ? rows.length - 1 : at + (e.key === 'ArrowRight' ? 1 : -1));
+      } else if (e.key === 'Escape') hide();
+    });
+    plot.appendChild(tip);
+    el.appendChild(plot);
+
+    // the same numbers as a table, newest first
+    var det = make('details'), many = rows.length > 100;
+    det.appendChild(make('summary', many ? 'Latest 100 readings' : 'Every reading'));
+    var table = make('table'), head = make('tr');
+    ['When', 'Volts'].concat(temps.length ? ['Board \u00B0F'] : []).forEach(function (h) { head.appendChild(make('th', h)); });
+    table.appendChild(head);
+    rows.slice(-100).reverse().forEach(function (r) {
+      var tr = make('tr');
+      tr.appendChild(make('td', whenText(r.t)));
+      tr.appendChild(make('td', r.v.toFixed(2)));
+      if (temps.length) tr.appendChild(make('td', r.f === null ? '\u2013' : String(Math.round(r.f)).replace('-', '\u2212')));
+      table.appendChild(tr);
+    });
+    det.appendChild(table);
+    var raw = make('a', 'Raw log (CSV)'); raw.href = BATTERY_FILE;
+    det.appendChild(raw);
+    el.appendChild(det);
+  }
+
+  var batteryTimer;
+  window.addEventListener('resize', function () {
+    clearTimeout(batteryTimer);
+    batteryTimer = setTimeout(function () {
+      var el = document.getElementById('battery');
+      // width only: phones also fire resize when the address bar hides
+      if (el && batteryRows && el.clientWidth !== batteryWidth) drawBattery(el, batteryRows);
+    }, 150);
+  });
+
   document.querySelectorAll('.side-menu a[data-content]').forEach(function (link) {
     link.addEventListener('click', function (e) {
       e.preventDefault();
@@ -1406,7 +1667,9 @@
     });
   });
 
-  renderContent(DEFAULT_CONTENT);
+  // knet.2203.fyi/#battery (or any other STUBS key) opens that page directly.
+  var startKey = location.hash.slice(1);
+  renderContent(Object.prototype.hasOwnProperty.call(STUBS, startKey) ? startKey : DEFAULT_CONTENT);
 })();
 </script>
 </body>
